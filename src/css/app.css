@@ -135,6 +135,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .logo-mark img { width: 84%; height: auto; display: block; }
 .logo-mark.small { width: 34px; height: 34px; border-radius: 9px; margin: 0; }
+/* "Sign in with Microsoft" button, Microsoft-style: neutral with the four-square mark. */
+.btn-ms {
+  gap: 10px; min-height: 46px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); font-weight: 600;
+}
+.btn-ms:hover { background: var(--surface-2); }
+.btn-ms:disabled { opacity: .6; cursor: progress; }
+.ms-logo { display: grid; grid-template-columns: 9px 9px; gap: 2px; }
+.ms-logo i { width: 9px; height: 9px; display: block; }
+.ms-logo i:nth-child(1) { background: #f25022; }
+.ms-logo i:nth-child(2) { background: #7fba00; }
+.ms-logo i:nth-child(3) { background: #00a4ef; }
+.ms-logo i:nth-child(4) { background: #ffb900; }
+.sign-in-error:empty { display: none; }
+.welcome .form-error { margin: 0; }
+
 .identity-card { display: flex; align-items: center; gap: 12px; text-align: left; margin-top: 10px; }
 .identity-name { font-weight: 650; }
 .demo-note { margin-top: 4px; }

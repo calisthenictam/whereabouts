@@ -17,11 +17,9 @@
  *   dispose()               -> void               stop listening (sign-out)
  */
 
-import { LocalStore } from "./local-store.js";
+// Implementations:
+//   store/local-store.js     demo mode (browser storage + sample colleagues)
+//   cloud/supabase-store.js  shared mode (Supabase, with live updates)
+// app.js picks one depending on whether Supabase is configured.
 
 export { NOTE_MAX, BLOCKS_MAX, validateEntry } from "./validate.js";
-
-/** Pick the store. Later: return new SupabaseStore(config) when configured. */
-export function createStore() {
-  return new LocalStore();
-}

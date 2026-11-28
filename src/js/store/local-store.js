@@ -8,6 +8,7 @@
 
 import { normalizeEntry, validateEntry } from "./validate.js";
 import { addDays, fromMinutes, nowMinutes, todayKey } from "../time.js";
+import { compareEntries } from "../day.js";
 
 const KEY = "whereabouts.demo.entries.v4"; // bump when the data shape or sample data changes
 
@@ -93,12 +94,6 @@ function futureDays(t, b, day) {
   return out;
 }
 
-/** Off days go last, then by start time, then by name. */
-function byStart(a, b) {
-  const sa = a.off ? "99" : a.blocks[0]?.start ?? "99";
-  const sb = b.off ? "99" : b.blocks[0]?.start ?? "99";
-  return sa.localeCompare(sb) || a.name.localeCompare(b.name);
-}
 
 export class LocalStore {
   constructor() {
@@ -150,7 +145,7 @@ export class LocalStore {
   }
 
   async listByDate(date) {
-    return this.entries.filter((e) => e.date === date).sort(byStart);
+    return this.entries.filter((e) => e.date === date).sort(compareEntries);
   }
 
   async listMine(email, fromDate) {

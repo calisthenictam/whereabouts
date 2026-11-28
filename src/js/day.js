@@ -26,6 +26,13 @@ export const KINDS = {
   hybrid: { label: "Hybrid", icon: "🔀" },
 };
 
+/** Sort order for a day's list: by first start time, then name; days off last. */
+export function compareEntries(a, b) {
+  const sa = a.off ? "99" : a.blocks[0]?.start ?? "99";
+  const sb = b.off ? "99" : b.blocks[0]?.start ?? "99";
+  return sa.localeCompare(sb) || a.name.localeCompare(b.name);
+}
+
 /** Work kinds in this entry (onsite / remote), ignoring "away". */
 export function workKinds(entry) {
   if (entry.off) return new Set();

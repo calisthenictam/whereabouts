@@ -2,13 +2,13 @@
 <!--
   Whereabouts – Outlook add-in manifest (add-in only XML manifest).
 
-  Before sideloading:
-    1. Replace every https://YOUR-GITHUB-USER.github.io/whereabouts with your GitHub Pages URL.
-    2. Optionally replace the <Id> GUID with a new one (https://guidgenerator.com or New-Guid in PowerShell).
+  This is a template: "__BASE_URL__" is replaced by the build (npm run build) with
+  PUBLIC_BASE_URL, e.g. https://whereabouts-bnz.pages.dev. Sideload dist/manifest.xml,
+  or add it in Outlook from https://<your-host>/manifest.xml.
 
-  Permissions: ReadItem is the lowest level that allows the task pane to read the user's
-  name/email from the Outlook profile and open a new email draft. The add-in never reads
-  or sends mail on its own.
+  Permissions: ReadItem is the lowest Outlook permission. It lets the task pane open a
+  new email draft (Notify team). The add-in never reads, changes or sends mail itself.
+  Sign-in uses the person's Microsoft account via Supabase (see README / IT note).
 -->
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -16,16 +16,16 @@
            xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
            xsi:type="MailApp">
   <Id>6f3c2a1e-8b4d-4c7e-9a52-2d1f0e7b9c41</Id>
-  <Version>1.0.0.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>Whereabouts</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Whereabouts"/>
   <Description DefaultValue="See who's in the office today. Share your working days, hours and whether you're on-site or remote."/>
-  <IconUrl DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/assets/icon-64.png"/>
-  <HighResolutionIconUrl DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/assets/icon-128.png"/>
-  <SupportUrl DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/"/>
+  <IconUrl DefaultValue="__BASE_URL__/assets/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="__BASE_URL__/assets/icon-128.png"/>
+  <SupportUrl DefaultValue="__BASE_URL__/"/>
   <AppDomains>
-    <AppDomain>https://YOUR-GITHUB-USER.github.io</AppDomain>
+    <AppDomain>__BASE_URL__</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Mailbox"/>
@@ -38,7 +38,7 @@
   <FormSettings>
     <Form xsi:type="ItemRead">
       <DesktopSettings>
-        <SourceLocation DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/src/taskpane.html"/>
+        <SourceLocation DefaultValue="__BASE_URL__/taskpane"/>
         <RequestedHeight>250</RequestedHeight>
       </DesktopSettings>
     </Form>
@@ -111,12 +111,12 @@
       </Hosts>
       <Resources>
         <bt:Images>
-          <bt:Image id="Icon16" DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/assets/icon-16.png"/>
-          <bt:Image id="Icon32" DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/assets/icon-32.png"/>
-          <bt:Image id="Icon80" DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/assets/icon-80.png"/>
+          <bt:Image id="Icon16" DefaultValue="__BASE_URL__/assets/icon-16.png"/>
+          <bt:Image id="Icon32" DefaultValue="__BASE_URL__/assets/icon-32.png"/>
+          <bt:Image id="Icon80" DefaultValue="__BASE_URL__/assets/icon-80.png"/>
         </bt:Images>
         <bt:Urls>
-          <bt:Url id="TaskpaneUrl" DefaultValue="https://YOUR-GITHUB-USER.github.io/whereabouts/src/taskpane.html"/>
+          <bt:Url id="TaskpaneUrl" DefaultValue="__BASE_URL__/taskpane"/>
         </bt:Urls>
         <bt:ShortStrings>
           <bt:String id="GroupLabel" DefaultValue="Whereabouts"/>

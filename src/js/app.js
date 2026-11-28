@@ -1,17 +1,37 @@
 /**
  * Whereabouts – app entry point.
  *
+ * Two modes:
+ *   - Shared (live): Supabase is configured. People sign in with their Microsoft
+ *     account; schedules are shared with everyone who uses the add-in.
+ *   - Demo: no configuration (e.g. local preview). Name/email from the Outlook
+ *     profile (or a demo user), data stays in this browser, sample colleagues.
+ *
  * Flow:
  *   1. Wait for Office.js (or run without it in a normal browser).
- *   2. Find out who the user is. First time: "Is this you?" confirm screen.
- *   3. Show the tabs: Team (default) and My schedule.
+ *   2. Shared mode: signed in? If not, show "Sign in with Microsoft".
+ *   3. First time: "Is this you?" confirm screen.
+ *   4. Show the tabs: Team (default) and My schedule.
  */
 
 import { $, $$, esc, dialog } from "./dom.js";
-import { confirm, getProfile, initials, inOutlook, isConfirmed, signOut } from "./identity.js";
-import { createStore } from "./store/store.js";
+import { confirm, getProfile, initials, isConfirmed, signOut as forgetConfirm } from "./identity.js";
+import { isConfigured } from "./config.js";
+import { LocalStore } from "./store/local-store.js";
 import { createTeamView } from "./views/team.js";
 import { createScheduleView } from "./views/my-schedule.js";
+
+const LOGO = `<img src="../assets/logo.png" alt="" />`;
+
+/** Shared-mode code (Supabase) is only loaded when it's configured. */
+let cloud = null;
+async function loadCloud() {
+  if (!cloud) {
+    const [auth, store] = await Promise.all([import("./cloud/auth.js"), import("./cloud/supabase-store.js")]);
+    cloud = { ...auth, SupabaseStore: store.SupabaseStore };
+  }
+  return cloud;
+}
 
 function whenOfficeReady() {
   // Office.js is loaded from Microsoft's CDN. In a plain browser it still
@@ -23,20 +43,63 @@ function whenOfficeReady() {
   });
 }
 
-function start() {
-  const user = getProfile();
-  if (isConfirmed(user)) {
-    showApp(user);
-  } else {
-    showConfirm(user);
+async function start() {
+  if (!isConfigured) {
+    const user = getProfile();
+    return isConfirmed(user) ? showApp(user) : showConfirm(user);
   }
+
+  showLoading("Checking your sign-in…");
+  try {
+    const { currentUser } = await loadCloud();
+    const user = await currentUser();
+    if (!user) return showSignIn();
+    return isConfirmed(user) ? showApp(user) : showConfirm(user);
+  } catch (err) {
+    showSignIn(err.message);
+  }
+}
+
+function showLoading(text) {
+  $("#app").innerHTML = `<p class="loading muted">${esc(text)}</p>`;
+}
+
+/** Shared mode, not signed in yet. */
+function showSignIn(errorText = "") {
+  $("#app").innerHTML = `
+    <section class="welcome">
+      <div class="logo-mark">${LOGO}</div>
+      <h1>Whereabouts</h1>
+      <p class="muted">See who's in the office today.</p>
+
+      <button type="button" class="btn btn-ms btn-block sign-in">
+        <span class="ms-logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        Sign in with Microsoft
+      </button>
+      <p class="small muted">Use the Microsoft account you use for Outlook. No new password, nothing to set up.</p>
+      <p class="form-error sign-in-error" role="alert">${esc(errorText)}</p>
+    </section>`;
+
+  const button = $(".sign-in");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    $(".sign-in-error").textContent = "";
+    try {
+      const { signIn } = await loadCloud();
+      const user = await signIn();
+      isConfirmed(user) ? showApp(user) : showConfirm(user);
+    } catch (err) {
+      button.disabled = false;
+      $(".sign-in-error").textContent = err.message || "Sign-in didn't work. Please try again.";
+    }
+  });
 }
 
 /** First-run screen: show name + email and let the user confirm. */
 function showConfirm(user) {
   $("#app").innerHTML = `
     <section class="welcome">
-      <div class="logo-mark"><img src="../assets/logo.png" alt="" /></div>
+      <div class="logo-mark">${LOGO}</div>
       <h1>Whereabouts</h1>
       <p class="muted">See who's in the office today.</p>
 
@@ -48,23 +111,32 @@ function showConfirm(user) {
         </div>
       </div>
 
-      <p class="small muted">This is the Outlook account we'll use. Your colleagues will see your name and the hours you share.</p>
+      <p class="small muted">This is the ${isConfigured ? "Microsoft" : "Outlook"} account we'll use. Your colleagues will see your name and the hours you share.</p>
       <button type="button" class="btn btn-primary btn-block confirm-yes">Yes, that's me</button>
-      ${inOutlook() ? "" : '<p class="small muted demo-note">Demo mode: running outside Outlook, data stays in this browser.</p>'}
+      ${
+        isConfigured
+          ? '<button type="button" class="btn btn-ghost-neutral btn-block confirm-no">Not me – use another account</button>'
+          : '<p class="small muted demo-note">Demo mode: data stays in this browser.</p>'
+      }
     </section>`;
   $(".confirm-yes").addEventListener("click", () => {
     confirm(user);
     showApp(user);
   });
+  $(".confirm-no")?.addEventListener("click", async () => {
+    const { signOut } = await loadCloud();
+    await signOut();
+    showSignIn();
+  });
 }
 
-function showApp(user) {
-  const store = createStore();
+async function showApp(user) {
+  const store = isConfigured ? new (await loadCloud()).SupabaseStore(user) : new LocalStore();
 
   $("#app").innerHTML = `
     <header class="topbar">
       <div class="brand">
-        <span class="logo-mark small"><img src="../assets/logo.png" alt="" /></span>
+        <span class="logo-mark small">${LOGO}</span>
         <span class="brand-name">Whereabouts</span>
       </div>
       <button type="button" class="avatar avatar-btn" title="${esc(user.name)} · ${esc(user.email)}"
@@ -77,7 +149,7 @@ function showApp(user) {
     </nav>
 
     <main id="view" tabindex="-1"></main>
-    ${inOutlook() ? "" : '<p class="demo-banner">Demo mode · data stays in this browser</p>'}
+    ${isConfigured ? "" : '<p class="demo-banner">Demo mode · data stays in this browser</p>'}
   `;
 
   const mineView = createScheduleView({ store, user });
@@ -122,7 +194,8 @@ function showApp(user) {
       views.team.dispose();
       views.mine.dispose();
       store.dispose?.();
-      signOut();
+      forgetConfirm();
+      if (isConfigured) await (await loadCloud()).signOut();
       start();
     }
   });

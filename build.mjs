@@ -14,7 +14,7 @@
  */
 
 import { build } from "esbuild";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 
 /* ---------- config from env (and .env for local builds) ---------- */
@@ -30,7 +30,6 @@ const env = (name) => (process.env[name] || "").trim();
 const baseUrl = env("PUBLIC_BASE_URL").replace(/\/+$/, "");
 const supabaseUrl = env("SUPABASE_URL");
 const supabaseAnonKey = env("SUPABASE_ANON_KEY");
-const entraClientId = env("ENTRA_CLIENT_ID");
 
 // Guard: the service_role key must never reach the browser. Its JWT payload says role "service_role".
 function looksLikeServiceRole(key) {
@@ -51,18 +50,21 @@ if (supabaseAnonKey && looksLikeServiceRole(supabaseAnonKey)) {
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
 
+// Two pages: the task pane (app.js) and the sign-in dialog (auth.js).
+// Code they share (the Supabase library) goes into a common chunk file.
 await build({
-  entryPoints: ["src/js/app.js"],
+  entryPoints: { app: "src/js/app.js", auth: "src/js/auth-dialog.js" },
   bundle: true,
+  splitting: true,
   minify: true,
   format: "esm",
   target: ["es2020"],
-  outfile: "dist/app.js",
+  outdir: "dist",
+  chunkNames: "chunks/[name]-[hash]",
   legalComments: "none",
   define: {
     __WB_SUPABASE_URL__: JSON.stringify(supabaseUrl),
     __WB_SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnonKey),
-    __WB_ENTRA_CLIENT_ID__: JSON.stringify(entraClientId),
   },
 });
 
@@ -74,24 +76,24 @@ await build({
   external: ["*.png", "*.webp"],
 });
 
-// Flat layout: fix relative paths that pointed out of src/.
-const js = await readFile("dist/app.js", "utf8");
-await writeFile("dist/app.js", js.replaceAll("../assets/", "assets/"));
+// Flat layout: fix relative paths that pointed out of src/ (the logo is referenced from app.js).
+for (const file of ["dist/app.js", "dist/auth.js", ...(await readdir("dist/chunks")).map((f) => `dist/chunks/${f}`)]) {
+  const js = await readFile(file, "utf8");
+  if (js.includes("../assets/")) await writeFile(file, js.replaceAll("../assets/", "assets/"));
+}
 
 const html = (await readFile("src/taskpane.html", "utf8"))
   .replace("css/app.css", "app.css")
   .replace("js/app.js", "app.js")
   .replaceAll("../assets/", "assets/");
 await writeFile("dist/taskpane.html", html);
+await cp("src/auth.html", "dist/auth.html");
 
 await cp("assets", "dist/assets", { recursive: true });
 
-// Manifest: point every URL at the hosting address.
-const manifest = (await readFile("manifest.xml", "utf8"))
-  // Cloudflare Pages serves "/taskpane" (it redirects "/taskpane.html" there), so point at it directly.
-  .replaceAll("https://YOUR-GITHUB-USER.github.io/whereabouts/src/taskpane.html", `${baseUrl}/taskpane`)
-  .replaceAll("https://YOUR-GITHUB-USER.github.io/whereabouts", baseUrl)
-  .replaceAll("https://YOUR-GITHUB-USER.github.io", baseUrl);
+// Manifest: every URL points at the hosting address.
+// (Cloudflare Pages serves "/taskpane" and redirects "/taskpane.html" there, so we use the short form.)
+const manifest = (await readFile("manifest.xml", "utf8")).replaceAll("__BASE_URL__", baseUrl);
 await writeFile("dist/manifest.xml", manifest);
 
 await writeFile(
@@ -104,5 +106,5 @@ await writeFile(
 
 console.log(
   `Built dist/ (${baseUrl || "no PUBLIC_BASE_URL set: manifest URLs are empty"}; ` +
-    `${supabaseUrl && supabaseAnonKey && entraClientId ? "shared database + sign-in configured" : "demo mode"})`
+    `${supabaseUrl && supabaseAnonKey ? "shared database + Microsoft sign-in" : "demo mode"})`
 );
