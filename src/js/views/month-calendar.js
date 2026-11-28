@@ -146,7 +146,7 @@ export function createMonthCalendar(container, opts) {
       if (mode === "single" && list.length > 1) state.selected = new Set([list[0]]);
       // Picked days -> From–to: fill the span, so what you see is what gets saved.
       if (mode === "range" && list.length > 1) state.selected = fillRange(list[0], list[list.length - 1]);
-      if (mode === "range" && list.length === 1) state.anchor = list[0]; // next tap = last day
+      // Switching to From–to: the next tap is the FIRST day (a lone pre-selected day isn't a start).
       keepFocus(container, render);
       opts.onChange?.(sorted());
     },
