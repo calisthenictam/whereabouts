@@ -1,0 +1,17 @@
+{
+  "name": "whereabouts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Outlook add-in: see who's in the office today.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "powershell -ExecutionPolicy Bypass -File tools/serve.ps1"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
