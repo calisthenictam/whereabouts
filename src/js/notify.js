@@ -1,19 +1,30 @@
 /**
- * "Notify team" (version 1): open a pre-filled email draft that the user
- * reviews and sends themselves. Nothing is sent automatically, so the
- * add-in needs no mail-sending permission.
+ * "Notify team": open a pre-filled Outlook email draft that the user checks
+ * and sends themselves. Nothing is ever sent automatically, so the add-in
+ * needs no mail-sending permission.
  *
- * The draft contains:
- *   - the standard line, e.g. "Alex is working remote tomorrow, 08:00–17:00."
- *   - an optional personal message
- *   - an optional picture (copied to the clipboard; the user pastes it)
+ * The draft has:
+ *   - To:      everyone who uses Whereabouts (new email) — or Reply all (thread)
+ *   - Subject: editable, pre-filled
+ *   - Body:    the user's (editable) message, the picture inline, and a small
+ *              footer "Whereabouts · 2026-12-01" that marks which day it's about.
  *
- * Version 2 (only if IT approves) could send it with Microsoft Graph instead.
+ * Keeping one thread per day: an add-in can only reply to an email that is open
+ * in Outlook. If the email open right now carries the footer for the same day,
+ * we create a Reply all to it instead of a new email.
  */
 
 import { firstName, inOutlook } from "./identity.js";
 import { addDays, dayLabel, formatRange, fromDateKey } from "./time.js";
 import { esc } from "./dom.js";
+
+/* ---------- text ---------- */
+
+/** "today", "tomorrow" or "on Monday, Dec 7" */
+function whenText(date) {
+  const label = dayLabel(date, { long: true });
+  return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : `on ${label}`;
+}
 
 /**
  * Several days saved at once (entry.dates):
@@ -36,23 +47,20 @@ function severalDays(dates) {
   return `on ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-const KIND_WORDS ={ onsite: "on-site", remote: "remote", away: "away" };
+const KIND_WORDS = { onsite: "on-site", remote: "remote", away: "away" };
 
 /**
- * The standard line, for example:
+ * The standard sentence, for example:
  *   "Alex is working remote tomorrow, 08:00–17:00 (On the train)."
  *   "Alex is working tomorrow: 08:00–12:00 on-site, 12:00–13:00 away (Appointment), 13:00–17:00 remote."
- *   "Alex is not working tomorrow (Vacation)."
  *   "Alex is not working from Monday, Dec 7 to Friday, Dec 18 (Vacation)."
  */
 export function notifyText(entry) {
-  const label = dayLabel(entry.date, { long: true });
-  const when = entry.dates?.length > 1 ? severalDays(entry.dates) : label === "Today" || label === "Tomorrow" ? label.toLowerCase() : `on ${label}`;
+  const when = entry.dates?.length > 1 ? severalDays(entry.dates) : whenText(entry.date);
   const who = firstName(entry.name);
   const note = (n) => (n ? ` (${n})` : "");
 
   if (entry.off) return `${who} is not working ${when}${note(entry.note)}.`;
-
   if (entry.blocks.length === 1) {
     const b = entry.blocks[0];
     return `${who} is working ${KIND_WORDS[b.kind]} ${when}, ${formatRange(b.start, b.end)}${note(b.note)}.`;
@@ -61,7 +69,56 @@ export function notifyText(entry) {
   return `${who} is working ${when}: ${parts.join(", ")}.`;
 }
 
-/** Turn plain text with line breaks into safe HTML paragraphs. */
+/** Default subject, e.g. "Whereabouts – Alex: remote tomorrow (Tue, Dec 1)". Editable in the panel. */
+export function defaultSubject(entry) {
+  const who = firstName(entry.name);
+  const label = dayLabel(entry.date);
+  const day = label === "Today" || label === "Tomorrow" ? `${label.toLowerCase()} (${shortDate(entry.date)})` : label;
+  let what;
+  if (entry.off) what = entry.note ? `${entry.note.toLowerCase()}` : "not working";
+  else {
+    const kinds = new Set(entry.blocks.filter((b) => b.kind !== "away").map((b) => b.kind));
+    what = kinds.size > 1 ? "on-site + remote" : kinds.has("remote") ? "remote" : "on-site";
+  }
+  if (entry.dates?.length > 1) return `Whereabouts – ${who}: ${what} ${severalDays(entry.dates)}`;
+  return `Whereabouts – ${who}: ${what} ${day}`;
+}
+
+function shortDate(date) {
+  return fromDateKey(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
+/* ---------- thread detection ---------- */
+
+/** Footer that marks a Whereabouts email for one day. Also used to find the day's thread. */
+const MARKER = (date) => `Whereabouts · ${date}`;
+const MARKER_RE = /Whereabouts · (\d{4}-\d{2}-\d{2})/;
+
+/**
+ * If the email open in Outlook right now is a Whereabouts email about `date`,
+ * return { subject, from } so we can Reply all to it; otherwise null.
+ */
+export function findOpenThread(date) {
+  return new Promise((resolve) => {
+    if (!inOutlook()) return resolve(null);
+    const item = Office.context.mailbox.item;
+    // Read mode only: in compose mode "subject" is an object and there's nothing to reply to.
+    if (!item || typeof item.subject !== "string" || !item.body?.getAsync || !item.displayReplyAllForm) {
+      return resolve(null);
+    }
+    try {
+      item.body.getAsync(Office.CoercionType.Text, (result) => {
+        const m = result.status === Office.AsyncResultStatus.Succeeded ? result.value?.match(MARKER_RE) : null;
+        resolve(m && m[1] === date ? { subject: item.subject, from: item.from?.displayName || "" } : null);
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/* ---------- draft ---------- */
+
 function textToHtml(text) {
   return text
     .trim()
@@ -71,65 +128,76 @@ function textToHtml(text) {
 }
 
 /**
- * Build subject + HTML body. Exported so the sheet can show a live preview.
- * @param {object} entry
- * @param {{message?: string, image?: {name: string}}} extras
- */
-export function buildEmail(entry, { message = "" } = {}) {
-  const line = notifyText(entry);
-  const subject = `Whereabouts: ${line.replace(/\.$/, "")}`;
-  const html =
-    `<p><b>${esc(line)}</b></p>` +
-    (message.trim() ? textToHtml(message) : "") +
-    `<p style="color:#666;font-size:12px">Sent from Whereabouts. Open the add-in in Outlook to see the whole team.</p>`;
-  return { subject, html, line };
-}
-
-/**
- * Put the picture on the clipboard so the user can paste it into the draft.
- *
- * Why: Outlook's displayNewMessageForm only attaches files from a public URL
- * (no base64), and the body is limited to 32 KB, so an embedded picture won't fit.
- * Later, with Supabase Storage, the picture can be uploaded and attached by URL.
- * @returns {Promise<boolean>} true if copied
- */
-async function copyPicture(image) {
-  try {
-    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return false;
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": image.pngBlob })]);
-    return true;
-  } catch {
-    return false; // clipboard blocked by the host or browser
-  }
-}
-
-/**
  * Open the draft.
- * @param {object} entry     the schedule entry to announce
- * @param {string[]} emails  everyone who uses Whereabouts (minus the sender)
- * @param {{message?: string, image?: {pngBlob: Blob}}} extras
- * @returns {Promise<{via: "outlook"|"mailto", picture: "none"|"copied"|"failed"}>}
+ * @param {{
+ *   date: string,                 day the email is about (for the footer marker)
+ *   emails: string[],             recipients for a new email
+ *   subject: string,
+ *   message: string,              the email body text
+ *   picture?: {url: string, name: string} | null,   public URL of the uploaded picture
+ *   pictureBlob?: Blob | null,    fallback: copied to clipboard when it can't be attached
+ *   reply?: boolean,              true = Reply all to the open email (same thread)
+ * }} draft
+ * @returns {Promise<{via: "reply"|"new"|"mailto", picture: "attached"|"copied"|"failed"|"none"}>}
  */
-export async function openNotifyDraft(entry, emails, extras = {}) {
-  const { subject, html, line } = buildEmail(entry, extras);
-  const picture = extras.image ? ((await copyPicture(extras.image)) ? "copied" : "failed") : "none";
+export async function openDraft(draft) {
+  const footer = `<p style="color:#8a8f98;font-size:11px;margin-top:16px">${esc(MARKER(draft.date))} – sent with the Whereabouts add-in</p>`;
+  const img = draft.picture
+    ? `<p><img src="cid:${esc(draft.picture.name)}" alt="Picture" style="max-width:520px;border-radius:8px"></p>`
+    : "";
+  const htmlBody = textToHtml(draft.message) + img + footer;
+  const attachments = draft.picture
+    ? [{ type: "file", name: draft.picture.name, url: draft.picture.url, isInline: true }]
+    : [];
 
   if (inOutlook()) {
-    // Outlook allows at most 100 addresses per field, so large teams spill into Cc and Bcc.
-    Office.context.mailbox.displayNewMessageForm({
-      toRecipients: emails.slice(0, 100),
-      ccRecipients: emails.slice(100, 200),
-      bccRecipients: emails.slice(200, 300),
-      subject,
-      htmlBody: html,
-    });
-    return { via: "outlook", picture };
+    const mailbox = Office.context.mailbox;
+    const tryOpen = (withPicture) => {
+      const body = withPicture ? htmlBody : textToHtml(draft.message) + footer;
+      const atts = withPicture ? attachments : [];
+      if (draft.reply) {
+        mailbox.item.displayReplyAllForm({ htmlBody: body, attachments: atts });
+      } else {
+        // Outlook allows at most 100 addresses per field, so large teams spill into Cc and Bcc.
+        mailbox.displayNewMessageForm({
+          toRecipients: draft.emails.slice(0, 100),
+          ccRecipients: draft.emails.slice(100, 200),
+          bccRecipients: draft.emails.slice(200, 300),
+          subject: draft.subject,
+          htmlBody: body,
+          attachments: atts,
+        });
+      }
+    };
+    const via = draft.reply ? "reply" : "new";
+    if (!draft.picture) {
+      tryOpen(false);
+      return { via, picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "none" };
+    }
+    try {
+      tryOpen(true);
+      return { via, picture: "attached" };
+    } catch {
+      tryOpen(false); // picture couldn't be attached: open without it, picture goes to the clipboard
+      return { via, picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "failed" };
+    }
   }
 
-  // Browser preview: fall back to the default mail app (text only; mailto can't carry pictures).
-  const body = [line, extras.message?.trim()].filter(Boolean).join("\n\n");
+  // Browser preview: default mail app, text only.
+  const picture = draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "none";
   window.location.href =
-    `mailto:${emails.map(encodeURIComponent).join(",")}` +
-    `?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    `mailto:${draft.emails.map(encodeURIComponent).join(",")}` +
+    `?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.message)}`;
   return { via: "mailto", picture };
+}
+
+/** Last resort: put the picture on the clipboard so the user can paste it (Ctrl+V). */
+async function copyPicture(blob) {
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return "failed";
+    await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
+    return "copied";
+  } catch {
+    return "failed";
+  }
 }

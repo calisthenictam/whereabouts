@@ -155,7 +155,7 @@ export function createScheduleView({ store, user }) {
         editing
           ? `<button type="button" class="btn btn-notify btn-block notify-current">
                📣 Notify team about ${esc(whenLabel(form.date))}
-               <span class="btn-sub">Add a message or a picture</span>
+               <span class="btn-sub">Edit the subject and message, add a picture</span>
              </button>`
           : ""
       }
@@ -685,13 +685,14 @@ export function createScheduleView({ store, user }) {
     });
   }
 
+  /** Open the Notify panel for a day; the panel also lets you switch to any other upcoming day. */
   async function notify(entry) {
-    const emails = (await store.listUsers()).filter((e) => e !== user.email);
-    if (emails.length === 0) {
-      toast("No other Whereabouts users yet.");
-      return;
+    try {
+      const [emails] = await Promise.all([store.listUsers(), refresh()]);
+      openNotifySheet({ entry, entries: mine, emails: emails.filter((e) => e !== user.email), store });
+    } catch (err) {
+      toast(err.message);
     }
-    openNotifySheet({ entry, emails });
   }
 
   // Data changed (e.g. a colleague saved, or another tab).

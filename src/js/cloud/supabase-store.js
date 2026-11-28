@@ -112,6 +112,19 @@ export class SupabaseStore {
     this.emit();
   }
 
+  /**
+   * Upload a picture for "Notify team" and return its link, so Outlook can attach it to the draft.
+   * Stored as <my user id>/<random>.jpg in the "notify-pictures" bucket (see supabase/storage.sql).
+   * @returns {Promise<{url: string, name: string}>}
+   */
+  async uploadPicture(blob) {
+    const path = `${this.user.id}/${crypto.randomUUID()}.jpg`;
+    const bucket = this.db.storage.from("notify-pictures");
+    const { error } = await bucket.upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (error) throw friendly(error);
+    return { url: bucket.getPublicUrl(path).data.publicUrl, name: "whereabouts-picture.jpg" };
+  }
+
   /** Stop live updates (used on sign-out). */
   dispose() {
     this.db.removeChannel(this.channel);
