@@ -111,7 +111,11 @@ create policy "delete own rows"
   to authenticated
   using (email = public.current_email());
 
--- Not-signed-in visitors get no table rights at all (belt and braces on top of RLS).
+-- Table rights. Signed-in users may use the table (the policies above still decide
+-- WHICH rows); not-signed-in visitors get no rights at all.
+-- Written out explicitly because new Supabase projects may not grant API access automatically.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.schedules to authenticated;
 revoke all on public.schedules from anon;
 
 -- ---------------------------------------------------------------------------
