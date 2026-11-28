@@ -38,8 +38,22 @@ export function createTeamView({ store, user, onAddHours, onNotify }) {
     if (renderedDate !== state.date) expanded.clear();
     renderedDate = state.date;
 
-    const all = await store.listByDate(state.date);
-    const count = (f) => all.filter((e) => matchesFilter(e, f)).length;
+    let all;
+    try {
+      all = await store.listByDate(state.date);
+    } catch (err) {
+      // e.g. no connection or session expired: say so instead of leaving a frozen list.
+      root.innerHTML = `
+        <div class="empty">
+          <div class="empty-icon" aria-hidden="true">⚠️</div>
+          <p>${esc(err.message || "Couldn't load the team.")}</p>
+          <button type="button" class="btn btn-secondary retry">Try again</button>
+        </div>`;
+      $(".retry", root).addEventListener("click", () => render());
+      renderedDate = null;
+      return;
+    }
+    const count =(f) => all.filter((e) => matchesFilter(e, f)).length;
     const mine = all.find((e) => e.email === user.email);
     // You're always first, so you never have to look for yourself.
     const shown = all

@@ -179,6 +179,23 @@ async function showApp(user) {
 
   $$(".tab").forEach((t) => t.addEventListener("click", () => go(t.dataset.tab)));
 
+  /** Stop the old screens' timers and listeners before starting over. */
+  let stopWatchingSession = () => {};
+  function teardown() {
+    stopWatchingSession();
+    views.team.dispose();
+    views.mine.dispose();
+    store.dispose?.();
+  }
+
+  // Session ended without the user pressing Sign out (expired, or revoked): back to the sign-in screen.
+  if (isConfigured) {
+    stopWatchingSession = (await loadCloud()).onSignedOut(() => {
+      teardown();
+      showSignIn("You've been signed out. Please sign in again.");
+    });
+  }
+
   // Account sheet (in-app: Outlook add-ins can't use window.confirm).
   $(".avatar-btn").addEventListener("click", async () => {
     const choice = await dialog({
@@ -190,10 +207,7 @@ async function showApp(user) {
       ],
     });
     if (choice === "signout") {
-      // Stop the old screens' timers and listeners before starting over.
-      views.team.dispose();
-      views.mine.dispose();
-      store.dispose?.();
+      teardown();
       forgetConfirm();
       if (isConfigured) await (await loadCloud()).signOut();
       start();

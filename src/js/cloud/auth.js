@@ -59,8 +59,17 @@ export async function signIn() {
   return toProfile(data.user);
 }
 
+/** Sign out on THIS device only (Supabase's default would end every device's session). */
 export async function signOut() {
-  await getClient().auth.signOut();
+  await getClient().auth.signOut({ scope: "local" });
+}
+
+/** Call `callback` when the session ends (expired, revoked, or signed out elsewhere in this browser). */
+export function onSignedOut(callback) {
+  const { data } = getClient().auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") callback();
+  });
+  return () => data.subscription.unsubscribe();
 }
 
 /** Opens auth.html in an Office dialog and waits for its message. */

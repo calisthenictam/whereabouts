@@ -36,10 +36,15 @@ function severalDays(dates) {
     }
     return true;
   });
+  // Mid-sentence: "from today to …", not "from Today to …".
+  const label = (d, opts) => {
+    const l = dayLabel(d, opts);
+    return ["Today", "Tomorrow", "Yesterday"].includes(l) ? l.toLowerCase() : l;
+  };
   if (consecutive) {
-    return `from ${dayLabel(sorted[0], { long: true })} to ${dayLabel(sorted[sorted.length - 1], { long: true })}`;
+    return `from ${label(sorted[0], { long: true })} to ${label(sorted[sorted.length - 1], { long: true })}`;
   }
-  const names = sorted.map((d) => dayLabel(d));
+  const names = sorted.map((d) => label(d));
   return `on ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 

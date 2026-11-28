@@ -514,7 +514,8 @@ export function createScheduleView({ store, user }) {
     form = clone(saved[0]);
     await render();
     const summary = { ...saved[0], dates }; // Notify team mentions all the days
-    toast(`Saved ${dates.length} days. Your team can see them now.`, {
+    const one = dates.length === 1;
+    toast(`Saved ${dates.length} day${one ? "" : "s"}. Your team can see ${one ? "it" : "them"} now.`, {
       label: "📣 Notify team",
       onClick: () => notify(summary),
     });
@@ -693,6 +694,15 @@ export function createScheduleView({ store, user }) {
   // Data changed (e.g. a colleague saved, or another tab).
   // While you're typing in the form, or while we're saving, only the list below refreshes,
   // so nothing you're typing is lost.
+  // Left open past midnight: move "Today" along (the form's day is reset in draw()).
+  let lastToday = todayKey();
+  const midnightTimer = setInterval(() => {
+    if (todayKey() === lastToday) return;
+    lastToday = todayKey();
+    const formEl = root && $(".schedule-form", root);
+    if (root && !saving && !(formEl && formEl.contains(document.activeElement))) render();
+  }, 60_000);
+
   const unsubscribe = store.onChange(async () => {
     if (!root) return;
     const formEl = $(".schedule-form", root);
@@ -709,6 +719,7 @@ export function createScheduleView({ store, user }) {
     /** Stop listening (used on sign-out). */
     dispose() {
       unsubscribe();
+      clearInterval(midnightTimer);
       root = null;
     },
     mount(el) {

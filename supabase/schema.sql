@@ -120,6 +120,15 @@ grant select, insert, update, delete on public.schedules to authenticated;
 revoke truncate, references, trigger on public.schedules from authenticated;
 revoke all on public.schedules from anon;
 
+-- Everyone who has shared at least one day: the "Notify team" recipients (one row per person).
+-- security invoker = runs with the caller's rights, so the read policy above still applies.
+create or replace function public.list_user_emails()
+returns table (email text) language sql stable security invoker as $$
+  select distinct s.email from public.schedules s order by 1
+$$;
+revoke all on function public.list_user_emails() from public, anon;
+grant execute on function public.list_user_emails() to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 5. Live updates in the add-in (Supabase Realtime). Realtime also obeys the rules above.
 -- ---------------------------------------------------------------------------

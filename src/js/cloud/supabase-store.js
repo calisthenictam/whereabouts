@@ -29,9 +29,13 @@ const toEntry = (row) => ({
 /** Turn database errors into something a person can act on. */
 function friendly(error) {
   const msg = error?.message || "";
-  // 42501 = blocked by Row Level Security; PGRST116 = the update matched none of *my* rows.
-  if (error?.code === "42501" || error?.code === "PGRST116" || /row-level security/i.test(msg)) {
+  // Blocked by Row Level Security, or the update matched none of *my* rows.
+  if (/row-level security/i.test(msg) || error?.code === "PGRST116") {
     return new Error("You can only change your own days.");
+  }
+  // Any other "permission denied" means we're no longer signed in (session expired or revoked).
+  if (error?.code === "42501" || /permission denied/i.test(msg)) {
+    return new Error("You've been signed out. Please sign in again.");
   }
   if (error?.code === "23514") return new Error("That day couldn't be saved. Please check the times.");
   if (/JWT|token|not authenticated/i.test(msg)) return new Error("You've been signed out. Please sign in again.");
@@ -45,8 +49,9 @@ export class SupabaseStore {
     this.user = user;
     this.db = getClient();
     this.listeners = new Set();
+    // Unique channel name: after sign-out/in, a new store never reuses a half-closed old channel.
     this.channel = this.db
-      .channel("schedules-changes")
+      .channel(`schedules-${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, () => this.emit())
       .subscribe();
   }
@@ -79,9 +84,19 @@ export class SupabaseStore {
 
   /** Everyone who has shared at least one day: the "Notify team" recipients. */
   async listUsers() {
-    const { data, error } = await this.db.from(TABLE).select("email").limit(5000);
-    if (error) throw friendly(error);
-    return [...new Set(data.map((r) => r.email))].sort();
+    // One row per person from the database (see list_user_emails in supabase/schema.sql),
+    // so nobody is missed when there are thousands of day rows.
+    const rpc = await this.db.rpc("list_user_emails");
+    if (!rpc.error) return rpc.data.map((r) => (typeof r === "string" ? r : r.email)).sort();
+    // Fallback if the function isn't installed yet: page through the rows.
+    const emails = new Set();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.db.from(TABLE).select("email").range(from, from + 999);
+      if (error) throw friendly(error);
+      data.forEach((r) => emails.add(r.email));
+      if (data.length < 1000) break;
+    }
+    return [...emails].sort();
   }
 
   async save(input) {

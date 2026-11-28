@@ -117,6 +117,7 @@ export async function openPersonCalendar({ store, person, isMe, onEdit }) {
         <span class="avatar avatar-lg" aria-hidden="true">${esc(initials(person.name))}</span>
         <div class="pc-who">
           <h2 id="pc-title">${esc(person.name)}${isMe ? ' <span class="you">You</span>' : ""}</h2>
+          <a class="pc-email" href="mailto:${esc(person.email)}">${esc(person.email)}</a>
           <div class="muted small">${shared ? `${shared} upcoming day${shared === 1 ? "" : "s"} shared` : "No upcoming days shared yet"}</div>
         </div>
         <button type="button" class="icon-btn pc-close" aria-label="Close">✕</button>

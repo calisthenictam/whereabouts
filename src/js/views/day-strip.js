@@ -31,23 +31,18 @@ export function dayStripHtml(selectedDate, { marked = new Set() } = {}) {
           .map((date, i) => {
             const chip = dayChip(date);
             const isFirstOfMonth = chip.bottom === "1";
-            const top =
-              i === 0
-                ? "Today"
-                : i === 1
-                ? "Tmrw"
-                : isFirstOfMonth
-                ? fromDateKey(date).toLocaleDateString(LOCALE, { month: "short" })
-                : chip.top;
+            // Always the weekday (or Today/Tmrw). A new month gets a small "Dec" tag on top instead.
+            const top = i === 0 ? "Today" : i === 1 ? "Tmrw" : chip.top;
+            const monthTag = isFirstOfMonth && i > 0 ? fromDateKey(date).toLocaleDateString(LOCALE, { month: "short" }) : "";
             const selected = date === selectedDate;
             const classes = ["day-chip"];
             if (selected) classes.push("selected");
             if (i === 0) classes.push("is-today");
             if (marked.has(date)) classes.push("marked");
-            if (isFirstOfMonth && i > 1) classes.push("month-start");
+            if (monthTag) classes.push("month-start");
             if ([0, 6].includes(fromDateKey(date).getDay())) classes.push("weekend");
             return `<button type="button" class="${classes.join(" ")}" role="tab"
-              aria-selected="${selected}" data-date="${date}"
+              aria-selected="${selected}" data-date="${date}"${monthTag ? ` data-month="${esc(monthTag)}"` : ""}
               aria-label="${esc(dayLabel(date, { long: true }))}">
               <span class="day-top">${esc(top)}</span>
               <span class="day-num">${esc(chip.bottom)}</span>
@@ -91,9 +86,16 @@ export function wireDayStrip(root, onSelect, { onCalendar } = {}) {
   function updateArrows() {
     prev.disabled = strip.scrollLeft <= 2;
     next.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
-    const left = strip.getBoundingClientRect().left;
-    const firstVisible = $$(".day-chip", strip).find((c) => c.getBoundingClientRect().right > left + 10);
-    if (firstVisible) month.textContent = monthLabel(firstVisible.dataset.date);
+    // Month of the chip in the middle of the strip (= the selected day right after it's centred).
+    const box = strip.getBoundingClientRect();
+    const middle = box.left + box.width / 2;
+    const chips = $$(".day-chip", strip);
+    const centre =
+      chips.find((c) => {
+        const r = c.getBoundingClientRect();
+        return r.left <= middle && r.right >= middle;
+      }) || chips.find((c) => c.getBoundingClientRect().left >= middle);
+    if (centre) month.textContent = monthLabel(centre.dataset.date);
     const selected = $(".day-chip.selected", strip);
     todayBtn.hidden = !(strip.scrollLeft > 60 || (selected && selected.dataset.date !== todayKey()));
   }
