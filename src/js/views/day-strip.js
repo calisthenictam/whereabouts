@@ -82,6 +82,10 @@ export function wireDayStrip(root, onSelect, { onCalendar } = {}) {
   const todayBtn = $(".today-btn", root);
   todayBtn.addEventListener("click", () => onSelect(todayKey()));
 
+  // The month label starts as the selected day's month (set in the HTML) and only follows
+  // the strip once the user scrolls it themselves (not when we centre the selected day).
+  let userScrolling = false;
+
   /** Arrows on/off at the ends; month label follows what you scroll to; Today button when away from today. */
   function updateArrows() {
     prev.disabled = strip.scrollLeft <= 2;
@@ -95,7 +99,7 @@ export function wireDayStrip(root, onSelect, { onCalendar } = {}) {
         const r = c.getBoundingClientRect();
         return r.left <= middle && r.right >= middle;
       }) || chips.find((c) => c.getBoundingClientRect().left >= middle);
-    if (centre) month.textContent = monthLabel(centre.dataset.date);
+    if (centre && userScrolling) month.textContent = monthLabel(centre.dataset.date);
     const selected = $(".day-chip.selected", strip);
     todayBtn.hidden = !(strip.scrollLeft > 60 || (selected && selected.dataset.date !== todayKey()));
   }
@@ -116,4 +120,6 @@ export function wireDayStrip(root, onSelect, { onCalendar } = {}) {
     strip.scrollLeft += offset - (strip.clientWidth - selected.offsetWidth) / 2;
   }
   updateArrows();
+  // Our own centring fires a scroll event too; only count scrolling that happens after it.
+  setTimeout(() => (userScrolling = true), 150);
 }
