@@ -17,7 +17,10 @@ An Outlook add-in where colleagues share which days and hours they work, and whe
   - **↩ Back to today** above the day strip jumps back when you've scrolled or picked a later day.
   - Delete asks inside the app (Outlook add-ins can't show browser pop-ups) and offers **Undo**.
   - Remote and Away blocks can have an optional note. Edit or delete your own days.
-- **Notify team** – from the big 📣 button (Team screen or My schedule) or the toast after saving. Add an optional message and a picture, then open a pre-filled email draft you check and send yourself. Saving never sends email. The picture is copied to the clipboard, so you paste it into the draft with Ctrl+V. Outlook can't attach it automatically yet: it only attaches files from a public link, which needs picture storage first.
+- **Notify team** – from the 📣 button for any of your upcoming days (Team screen, My schedule, or the toast after saving). Pick the day, edit the **subject** and **message**, optionally add a **picture**, then open the Outlook draft and press Send yourself. Saving never sends email.
+  - **To:** everyone who has signed in to Whereabouts.
+  - **Picture:** uploaded to the `notify-pictures` storage bucket (see `supabase/storage.sql`) and attached into the draft, since Outlook only attaches files from a link.
+  - **One thread per day:** every email carries a small footer `Whereabouts · YYYY-MM-DD`. If that day's Whereabouts email is open in Outlook when you press Notify, the add-in creates a **Reply all** to it instead of a new email.
 
 ## Logo
 
