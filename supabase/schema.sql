@@ -116,6 +116,8 @@ create policy "delete own rows"
 -- Written out explicitly because new Supabase projects may not grant API access automatically.
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.schedules to authenticated;
+-- Supabase's defaults also give TRUNCATE/REFERENCES/TRIGGER; RLS doesn't cover TRUNCATE, so remove them.
+revoke truncate, references, trigger on public.schedules from authenticated;
 revoke all on public.schedules from anon;
 
 -- ---------------------------------------------------------------------------
