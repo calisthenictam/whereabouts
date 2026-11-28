@@ -730,11 +730,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .to-list summary .label { margin-right: 6px; }
 .to-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 2px; max-height: 120px; overflow-y: auto; }
 .to-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); }
-.reply-box {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 10px 12px; border-radius: var(--radius-sm);
-  background: var(--surface-2); border-left: 3px solid var(--primary); font-size: 14px;
-}
 .picture-row { display: flex; align-items: center; gap: 10px; }
 .picture-btn { cursor: pointer; }
 .picture-preview { position: relative; align-self: flex-start; }

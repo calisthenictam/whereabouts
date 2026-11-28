@@ -12,7 +12,7 @@
  */
 
 import { esc, $, $$, keepFocus } from "../dom.js";
-import { DAYS_AHEAD, addDays, dayLabel, fromDateKey, toDateKey, todayKey } from "../time.js";
+import { DAYS_AHEAD, LOCALE, addDays, dayLabel, fromDateKey, toDateKey, todayKey } from "../time.js";
 
 const isWeekend = (key) => [0, 6].includes(fromDateKey(key).getDay());
 
@@ -74,9 +74,9 @@ export function createMonthCalendar(container, opts) {
     const first = new Date(y, m - 1, 1);
     const daysInMonth = new Date(y, m, 0).getDate();
     const lead = (first.getDay() + 6) % 7; // Monday first
-    const monthName = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const monthName = first.toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
     const weekdays = Array.from({ length: 7 }, (_, i) =>
-      new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2)
+      new Date(2024, 0, 1 + i).toLocaleDateString(LOCALE, { weekday: "short" }).slice(0, 2)
     );
     const list = sorted();
     const lo = list[0];

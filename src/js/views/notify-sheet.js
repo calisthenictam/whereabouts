@@ -1,20 +1,18 @@
 /**
  * "Notify team" sheet: slides up from the bottom of the panel.
  *
- *   Day:      [ Tomorrow – remote 08:00–17:00 ▾ ]   (any of my upcoming days)
- *   To:       everyone on Whereabouts (N) ▸ list    – or "Reply all to …" when the day's thread is open
- *   Subject:  [ editable ]
- *   Message:  [ editable, pre-filled with the standard sentence ]
+ *   To:       everyone on Whereabouts (N) ▸ list
+ *   Subject:  [ editable – pre-filled, e.g. "Alex is working remote tomorrow, 08:00–17:00" ]
+ *   Message:  [ optional ]
  *   Picture:  [ optional – attached into the email ]
  *   [Cancel] [Open email draft]
  *
+ * Always a new, separate email; people reply to it as usual if they want.
  * Nothing is sent from here: the button opens an Outlook draft that the user checks and sends.
  */
 
 import { esc, $, toast } from "../dom.js";
-import { defaultSubject, findOpenThread, notifyText, openDraft } from "../notify.js";
-import { dayLabel } from "../time.js";
-import { KINDS, badgeKind } from "../day.js";
+import { notifyText, openDraft } from "../notify.js";
 
 const SUBJECT_MAX = 200;
 const MESSAGE_MAX = 2000;
@@ -23,24 +21,14 @@ const IMAGE_MAX_INPUT = 15 * 1024 * 1024; // 15 MB before shrinking
 
 /**
  * @param {{
- *   entry: object,              the day to announce (may carry .dates for several days)
- *   entries?: object[],         my upcoming days, for the day picker
- *   emails: string[],           everyone on Whereabouts except me
- *   store?: object,             shared store (has uploadPicture) – absent in demo mode
+ *   entry: object,     the day(s) to announce (may carry .dates for several days)
+ *   emails: string[],  everyone on Whereabouts except me
+ *   store?: object,    shared store (has uploadPicture) – absent in demo mode
  * }} opts
  */
-export function openNotifySheet({ entry, entries = [], emails, store }) {
-  // Days to choose from: the given entry first (it may be a several-days summary), then my other days.
-  const choices = entry.dates ? [entry, ...entries] : [entry, ...entries.filter((e) => e.date !== entry.date)];
-  const state = {
-    entry,
-    subject: defaultSubject(entry),
-    message: notifyText(entry),
-    subjectEdited: false,
-    messageEdited: false,
-    image: null, // { jpegBlob, dataUrl }
-    thread: null, // { subject, from } when the day's Whereabouts email is open in Outlook
-  };
+export function openNotifySheet({ entry, emails, store }) {
+  const state = { image: null }; // image: { jpegBlob, pngBlob, dataUrl }
+  const defaultSubject = notifyText(entry).replace(/\.$/, "");
 
   const overlay = document.createElement("div");
   overlay.className = "sheet-overlay";
@@ -52,18 +40,20 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
         <button type="button" class="icon-btn sheet-close" aria-label="Close">✕</button>
       </div>
 
-      <label class="label" for="notify-day">Day</label>
-      <select id="notify-day" class="notify-input notify-day">
-        ${choices.map((c, i) => `<option value="${i}">${esc(choiceLabel(c))}</option>`).join("")}
-      </select>
-
-      <div class="notify-to"></div>
+      <details class="to-list">
+        <summary><span class="label">To</span> everyone on Whereabouts <span class="muted">(${emails.length} ${
+          emails.length === 1 ? "person" : "people"
+        })</span></summary>
+        <div class="to-chips">${emails.map((e) => `<span class="to-chip">${esc(e)}</span>`).join("")}</div>
+      </details>
 
       <label class="label" for="notify-subject">Subject</label>
-      <input id="notify-subject" class="notify-input notify-subject" type="text" maxlength="${SUBJECT_MAX}" />
+      <input id="notify-subject" class="notify-input notify-subject" type="text" maxlength="${SUBJECT_MAX}"
+        value="${esc(defaultSubject)}" />
 
-      <label class="label" for="notify-message">Message</label>
-      <textarea id="notify-message" class="notify-message" rows="4" maxlength="${MESSAGE_MAX}"></textarea>
+      <label class="label" for="notify-message">Your message <span class="muted small">(optional)</span></label>
+      <textarea id="notify-message" class="notify-message" rows="3" maxlength="${MESSAGE_MAX}"
+        placeholder="Say something to the team… 🙂"></textarea>
 
       <div class="picture-row">
         <label class="btn btn-secondary picture-btn">
@@ -77,7 +67,7 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
         <button type="button" class="picture-remove" aria-label="Remove picture">✕</button>
       </div>
 
-      <p class="muted small sheet-hint"></p>
+      <p class="muted small sheet-hint">Opens a new email in Outlook. Check it and press Send yourself.</p>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost-neutral sheet-cancel">Cancel</button>
         <button type="button" class="btn btn-primary btn-grow sheet-send">✉️ Open email draft</button>
@@ -86,75 +76,11 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
   document.body.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add("open"));
 
-  const daySelect = $(".notify-day", overlay);
   const subject = $(".notify-subject", overlay);
   const message = $(".notify-message", overlay);
   const fileInput = $(".picture-input", overlay);
   const preview = $(".picture-preview", overlay);
   const img = $("img", preview);
-  const hint = $(".sheet-hint", overlay);
-  const toBox = $(".notify-to", overlay);
-
-  /** Fill subject/message for the chosen day (unless the user already typed their own). */
-  function fillTexts() {
-    if (!state.subjectEdited) subject.value = state.subject = defaultSubject(state.entry);
-    if (!state.messageEdited) message.value = state.message = notifyText(state.entry);
-  }
-
-  /** "To" line: reply to the open thread, or the list of everyone. */
-  function renderTo() {
-    if (state.thread) {
-      toBox.innerHTML = `
-        <div class="reply-box">
-          <div><b>↩ Reply all</b> to “${esc(state.thread.subject)}”${state.thread.from ? ` from ${esc(state.thread.from)}` : ""}</div>
-          <div class="muted small">Keeps everyone's updates for this day in one email thread.</div>
-          <label class="check small"><input type="checkbox" class="as-new" /> Send as a new email instead</label>
-        </div>`;
-      $(".as-new", toBox).addEventListener("change", (ev) => {
-        state.useReply = !ev.target.checked;
-        subject.disabled = state.useReply;
-        updateHint();
-      });
-      state.useReply = true;
-      subject.disabled = true;
-    } else {
-      state.useReply = false;
-      subject.disabled = false;
-      toBox.innerHTML = `
-        <details class="to-list">
-          <summary><span class="label">To</span> everyone on Whereabouts <span class="muted">(${emails.length} ${
-            emails.length === 1 ? "person" : "people"
-          })</span></summary>
-          <div class="to-chips">${emails.map((e) => `<span class="to-chip">${esc(e)}</span>`).join("")}</div>
-        </details>`;
-    }
-    updateHint();
-  }
-
-  function updateHint() {
-    hint.textContent = state.useReply
-      ? "Opens a Reply all in Outlook. Check it and press Send."
-      : "Opens a new email in Outlook. Check it and press Send. Tip: if a colleague already emailed about this day, open their Whereabouts email first, then press Notify, to reply in the same thread.";
-  }
-
-  async function checkThread() {
-    state.thread = await findOpenThread(state.entry.date);
-    renderTo();
-  }
-
-  daySelect.addEventListener("change", () => {
-    state.entry = choices[Number(daySelect.value)];
-    fillTexts();
-    checkThread();
-  });
-  subject.addEventListener("input", () => {
-    state.subject = subject.value;
-    state.subjectEdited = true;
-  });
-  message.addEventListener("input", () => {
-    state.message = message.value;
-    state.messageEdited = true;
-  });
 
   function close() {
     overlay.classList.remove("open");
@@ -198,11 +124,11 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
 
   const send = $(".sheet-send", overlay);
   send.addEventListener("click", async () => {
-    if (!state.useReply && !subject.value.trim()) {
+    if (!subject.value.trim()) {
       subject.focus();
       return toast("Please add a subject.");
     }
-    if (!state.useReply && emails.length === 0) return toast("No other Whereabouts users yet.");
+    if (emails.length === 0) return toast("No other Whereabouts users yet.");
     send.disabled = true; // one click = one draft
     const label = send.textContent;
     try {
@@ -213,17 +139,15 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
         try {
           picture = await store.uploadPicture(state.image.jpegBlob);
         } catch {
-          picture = null; // falls back to clipboard below
+          picture = null; // falls back to the clipboard
         }
       }
       const result = await openDraft({
-        date: state.entry.date,
         emails,
         subject: subject.value.trim(),
         message: message.value.trim(),
         picture,
         pictureBlob: picture ? null : state.image?.pngBlob || null, // PNG: what the clipboard accepts
-        reply: state.useReply,
       });
       close();
       const pic = {
@@ -232,7 +156,7 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
         failed: " Couldn't attach the picture: add it in the draft.",
         none: "",
       }[result.picture];
-      toast(`${result.via === "reply" ? "Reply all opened." : "Draft opened."} Check it and press Send.${pic}`);
+      toast(`Draft opened. Check it and press Send.${pic}`);
     } catch {
       send.disabled = false;
       send.textContent = label;
@@ -240,26 +164,11 @@ export function openNotifySheet({ entry, entries = [], emails, store }) {
     }
   });
 
-  fillTexts();
-  renderTo();
-  checkThread();
   subject.focus();
 }
 
-/** "Tomorrow – Remote 08:00–17:00" / "Mon, Dec 7 – Not working (Vacation)" / "Dec 7 – Dec 18 (10 days)" */
-function choiceLabel(e) {
-  if (e.dates?.length > 1) {
-    return `${dayLabel(e.dates[0])} – ${dayLabel(e.dates[e.dates.length - 1])} (${e.dates.length} days)`;
-  }
-  const day = dayLabel(e.date);
-  if (e.off) return `${day} – Not working${e.note ? ` (${e.note})` : ""}`;
-  const first = e.blocks[0];
-  const last = e.blocks[e.blocks.length - 1];
-  return `${day} – ${KINDS[badgeKind({ ...e, date: "" })].label} ${first.start}–${last.end}`;
-}
-
 /**
- * Resize a picture so its longest side is at most IMAGE_MAX_SIDE, as JPEG.
+ * Resize a picture so its longest side is at most IMAGE_MAX_SIDE.
  * Keeps emails small and strips photo metadata (like GPS location).
  */
 async function shrinkImage(file) {

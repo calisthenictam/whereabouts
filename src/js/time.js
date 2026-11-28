@@ -6,6 +6,12 @@
  * "minutes since midnight" because that makes sliders and comparisons easy.
  */
 
+/**
+ * Language for every date and day name in the app (e.g. "Monday, Dec 7", "Tue").
+ * Fixed to English so it doesn't follow the computer's or Outlook's language.
+ */
+export const LOCALE = "en-US";
+
 /** "08:30" -> 510 */
 export function toMinutes(hhmm) {
   const [h, m] = hhmm.split(":").map(Number);
@@ -83,7 +89,7 @@ export function dayLabel(key, { long = false } = {}) {
   if (key === today) return "Today";
   if (key === addDays(today, 1)) return "Tomorrow";
   if (key === addDays(today, -1)) return "Yesterday";
-  return fromDateKey(key).toLocaleDateString(undefined, {
+  return fromDateKey(key).toLocaleDateString(LOCALE, {
     weekday: long ? "long" : "short",
     day: "numeric",
     month: "short",
@@ -94,7 +100,7 @@ export function dayLabel(key, { long = false } = {}) {
 export function dayChip(key) {
   const date = fromDateKey(key);
   return {
-    top: date.toLocaleDateString(undefined, { weekday: "short" }),
+    top: date.toLocaleDateString(LOCALE, { weekday: "short" }),
     bottom: String(date.getDate()),
   };
 }

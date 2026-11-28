@@ -3,15 +3,11 @@
  * and sends themselves. Nothing is ever sent automatically, so the add-in
  * needs no mail-sending permission.
  *
- * The draft has:
- *   - To:      everyone who uses Whereabouts (new email) — or Reply all (thread)
- *   - Subject: editable, pre-filled
- *   - Body:    the user's (editable) message, the picture inline, and a small
- *              footer "Whereabouts · 2026-12-01" that marks which day it's about.
- *
- * Keeping one thread per day: an add-in can only reply to an email that is open
- * in Outlook. If the email open right now carries the footer for the same day,
- * we create a Reply all to it instead of a new email.
+ * The draft is always a new, separate email:
+ *   - To:      everyone who uses Whereabouts
+ *   - Subject: editable, pre-filled with the standard sentence
+ *   - Body:    the optional message (or the sentence if there's none), the picture inline,
+ *              and a small "sent with Whereabouts" footer
  */
 
 import { firstName, inOutlook } from "./identity.js";
@@ -50,7 +46,7 @@ function severalDays(dates) {
 const KIND_WORDS = { onsite: "on-site", remote: "remote", away: "away" };
 
 /**
- * The standard sentence, for example:
+ * The standard sentence (used as the default subject), for example:
  *   "Alex is working remote tomorrow, 08:00–17:00 (On the train)."
  *   "Alex is working tomorrow: 08:00–12:00 on-site, 12:00–13:00 away (Appointment), 13:00–17:00 remote."
  *   "Alex is not working from Monday, Dec 7 to Friday, Dec 18 (Vacation)."
@@ -69,54 +65,6 @@ export function notifyText(entry) {
   return `${who} is working ${when}: ${parts.join(", ")}.`;
 }
 
-/** Default subject, e.g. "Whereabouts – Alex: remote tomorrow (Tue, Dec 1)". Editable in the panel. */
-export function defaultSubject(entry) {
-  const who = firstName(entry.name);
-  const label = dayLabel(entry.date);
-  const day = label === "Today" || label === "Tomorrow" ? `${label.toLowerCase()} (${shortDate(entry.date)})` : label;
-  let what;
-  if (entry.off) what = entry.note ? `${entry.note.toLowerCase()}` : "not working";
-  else {
-    const kinds = new Set(entry.blocks.filter((b) => b.kind !== "away").map((b) => b.kind));
-    what = kinds.size > 1 ? "on-site + remote" : kinds.has("remote") ? "remote" : "on-site";
-  }
-  if (entry.dates?.length > 1) return `Whereabouts – ${who}: ${what} ${severalDays(entry.dates)}`;
-  return `Whereabouts – ${who}: ${what} ${day}`;
-}
-
-function shortDate(date) {
-  return fromDateKey(date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-}
-
-/* ---------- thread detection ---------- */
-
-/** Footer that marks a Whereabouts email for one day. Also used to find the day's thread. */
-const MARKER = (date) => `Whereabouts · ${date}`;
-const MARKER_RE = /Whereabouts · (\d{4}-\d{2}-\d{2})/;
-
-/**
- * If the email open in Outlook right now is a Whereabouts email about `date`,
- * return { subject, from } so we can Reply all to it; otherwise null.
- */
-export function findOpenThread(date) {
-  return new Promise((resolve) => {
-    if (!inOutlook()) return resolve(null);
-    const item = Office.context.mailbox.item;
-    // Read mode only: in compose mode "subject" is an object and there's nothing to reply to.
-    if (!item || typeof item.subject !== "string" || !item.body?.getAsync || !item.displayReplyAllForm) {
-      return resolve(null);
-    }
-    try {
-      item.body.getAsync(Office.CoercionType.Text, (result) => {
-        const m = result.status === Office.AsyncResultStatus.Succeeded ? result.value?.match(MARKER_RE) : null;
-        resolve(m && m[1] === date ? { subject: item.subject, from: item.from?.displayName || "" } : null);
-      });
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
 /* ---------- draft ---------- */
 
 function textToHtml(text) {
@@ -128,58 +76,47 @@ function textToHtml(text) {
 }
 
 /**
- * Open the draft.
+ * Open the draft (always a new email).
  * @param {{
- *   date: string,                 day the email is about (for the footer marker)
- *   emails: string[],             recipients for a new email
+ *   emails: string[],
  *   subject: string,
- *   message: string,              the email body text
+ *   message: string,                                optional; the subject is used as body if empty
  *   picture?: {url: string, name: string} | null,   public URL of the uploaded picture
- *   pictureBlob?: Blob | null,    fallback: copied to clipboard when it can't be attached
- *   reply?: boolean,              true = Reply all to the open email (same thread)
+ *   pictureBlob?: Blob | null,                      fallback: copied to the clipboard
  * }} draft
- * @returns {Promise<{via: "reply"|"new"|"mailto", picture: "attached"|"copied"|"failed"|"none"}>}
+ * @returns {Promise<{via: "outlook"|"mailto", picture: "attached"|"copied"|"failed"|"none"}>}
  */
 export async function openDraft(draft) {
-  const footer = `<p style="color:#8a8f98;font-size:11px;margin-top:16px">${esc(MARKER(draft.date))} – sent with the Whereabouts add-in</p>`;
+  const text = draft.message || draft.subject;
+  const footer = `<p style="color:#8a8f98;font-size:11px;margin-top:16px">Sent with the Whereabouts add-in</p>`;
   const img = draft.picture
     ? `<p><img src="cid:${esc(draft.picture.name)}" alt="Picture" style="max-width:520px;border-radius:8px"></p>`
     : "";
-  const htmlBody = textToHtml(draft.message) + img + footer;
-  const attachments = draft.picture
-    ? [{ type: "file", name: draft.picture.name, url: draft.picture.url, isInline: true }]
-    : [];
 
   if (inOutlook()) {
-    const mailbox = Office.context.mailbox;
-    const tryOpen = (withPicture) => {
-      const body = withPicture ? htmlBody : textToHtml(draft.message) + footer;
-      const atts = withPicture ? attachments : [];
-      if (draft.reply) {
-        mailbox.item.displayReplyAllForm({ htmlBody: body, attachments: atts });
-      } else {
-        // Outlook allows at most 100 addresses per field, so large teams spill into Cc and Bcc.
-        mailbox.displayNewMessageForm({
-          toRecipients: draft.emails.slice(0, 100),
-          ccRecipients: draft.emails.slice(100, 200),
-          bccRecipients: draft.emails.slice(200, 300),
-          subject: draft.subject,
-          htmlBody: body,
-          attachments: atts,
-        });
-      }
-    };
-    const via = draft.reply ? "reply" : "new";
+    const open = (withPicture) =>
+      // Outlook allows at most 100 addresses per field, so large teams spill into Cc and Bcc.
+      Office.context.mailbox.displayNewMessageForm({
+        toRecipients: draft.emails.slice(0, 100),
+        ccRecipients: draft.emails.slice(100, 200),
+        bccRecipients: draft.emails.slice(200, 300),
+        subject: draft.subject,
+        htmlBody: textToHtml(text) + (withPicture ? img : "") + footer,
+        attachments: withPicture
+          ? [{ type: "file", name: draft.picture.name, url: draft.picture.url, isInline: true }]
+          : [],
+      });
+
     if (!draft.picture) {
-      tryOpen(false);
-      return { via, picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "none" };
+      open(false);
+      return { via: "outlook", picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "none" };
     }
     try {
-      tryOpen(true);
-      return { via, picture: "attached" };
+      open(true);
+      return { via: "outlook", picture: "attached" };
     } catch {
-      tryOpen(false); // picture couldn't be attached: open without it, picture goes to the clipboard
-      return { via, picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "failed" };
+      open(false); // picture couldn't be attached: open without it
+      return { via: "outlook", picture: draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "failed" };
     }
   }
 
@@ -187,7 +124,7 @@ export async function openDraft(draft) {
   const picture = draft.pictureBlob ? await copyPicture(draft.pictureBlob) : "none";
   window.location.href =
     `mailto:${draft.emails.map(encodeURIComponent).join(",")}` +
-    `?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.message)}`;
+    `?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(text)}`;
   return { via: "mailto", picture };
 }
 

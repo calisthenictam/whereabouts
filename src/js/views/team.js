@@ -19,12 +19,6 @@ const FILTERS = [
   ["off", "Off"],
 ];
 
-/** "today", "tomorrow" or "Mon, Dec 7" for button labels. */
-function whenWords(date) {
-  const label = dayLabel(date);
-  return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : label;
-}
-
 export function createTeamView({ store, user, onAddHours, onNotify }) {
   const state = { date: todayKey(), filter: "all" };
   const expanded = new Set(); // emails of cards opened for details (kept across refreshes)
@@ -86,8 +80,8 @@ export function createTeamView({ store, user, onAddHours, onNotify }) {
 
       ${
         mine
-          ? `<button type="button" class="btn btn-notify btn-block notify-mine">📣 Notify team about ${esc(whenWords(state.date))}
-               <span class="btn-sub">Edit the subject and message, add a picture</span></button>`
+          ? `<button type="button" class="btn btn-notify btn-block notify-mine">📣 Notify team about my availability
+               <span class="btn-sub">Add a message or a picture</span></button>`
           : ""
       }
     `;

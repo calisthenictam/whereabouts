@@ -9,7 +9,7 @@
  */
 
 import { esc, $, $$ } from "../dom.js";
-import { DAYS_AHEAD, dayChip, dayLabel, fromDateKey, todayKey, upcomingDays } from "../time.js";
+import { DAYS_AHEAD, LOCALE, dayChip, dayLabel, fromDateKey, todayKey, upcomingDays } from "../time.js";
 import { openCalendarSheet } from "./month-calendar.js";
 
 /**
@@ -37,7 +37,7 @@ export function dayStripHtml(selectedDate, { marked = new Set() } = {}) {
                 : i === 1
                 ? "Tmrw"
                 : isFirstOfMonth
-                ? fromDateKey(date).toLocaleDateString(undefined, { month: "short" })
+                ? fromDateKey(date).toLocaleDateString(LOCALE, { month: "short" })
                 : chip.top;
             const selected = date === selectedDate;
             const classes = ["day-chip"];
@@ -62,7 +62,7 @@ export function dayStripHtml(selectedDate, { marked = new Set() } = {}) {
 
 /** "December 2026" */
 function monthLabel(date) {
-  return fromDateKey(date).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  return fromDateKey(date).toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
 }
 
 /**

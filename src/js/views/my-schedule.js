@@ -48,11 +48,6 @@ const PLACEHOLDERS = {
   off: "Reason (optional)",
 };
 
-/** "today", "tomorrow" or "Wed, Dec 2" for use inside a sentence. */
-function whenLabel(date) {
-  const label = dayLabel(date);
-  return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : label;
-}
 
 export function createScheduleView({ store, user }) {
   let root;
@@ -154,8 +149,8 @@ export function createScheduleView({ store, user }) {
       ${
         editing
           ? `<button type="button" class="btn btn-notify btn-block notify-current">
-               📣 Notify team about ${esc(whenLabel(form.date))}
-               <span class="btn-sub">Edit the subject and message, add a picture</span>
+               📣 Notify team about my availability
+               <span class="btn-sub">Add a message or a picture</span>
              </button>`
           : ""
       }
@@ -689,7 +684,7 @@ export function createScheduleView({ store, user }) {
   async function notify(entry) {
     try {
       const [emails] = await Promise.all([store.listUsers(), refresh()]);
-      openNotifySheet({ entry, entries: mine, emails: emails.filter((e) => e !== user.email), store });
+      openNotifySheet({ entry, emails: emails.filter((e) => e !== user.email), store });
     } catch (err) {
       toast(err.message);
     }
