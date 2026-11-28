@@ -1,13 +1,26 @@
 -- Whereabouts – database schema for Supabase (Postgres).
--- Not used yet: the app runs in demo mode until the sign-in step.
--- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
+-- Run once in Supabase: SQL Editor > New query > paste all of this > Run.
+-- Safe to run again: it only creates what's missing and refreshes the rules.
 --
 -- One row per person per day. A day is either:
 --   off = true  -> "Not working" (optional note, e.g. 'Vacation'), no blocks
 --   off = false -> 1..8 time blocks, each On-site, Remote or Away, sorted, no overlaps:
 --                  [{"start":"08:00","end":"12:00","kind":"onsite","note":""}, ...]
+--
+-- Stored per row: name, email, date, off + note, time blocks, updated_at. Nothing else.
 
--- Checks the blocks array. Same rules as src/js/store/validate.js.
+-- ---------------------------------------------------------------------------
+-- 1. Who is asking? The signed-in user's email from their verified login token
+--    (never from what the browser sends).
+-- ---------------------------------------------------------------------------
+create or replace function public.current_email() returns text
+language sql stable as $$
+  select lower(coalesce(auth.jwt() ->> 'email', ''))
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Checks the blocks array. Same rules as src/js/store/validate.js.
+-- ---------------------------------------------------------------------------
 create or replace function public.valid_blocks(blocks jsonb, off boolean)
 returns boolean language plpgsql immutable as $$
 declare
@@ -19,7 +32,7 @@ begin
   if off then return jsonb_array_length(blocks) = 0; end if;
   if jsonb_array_length(blocks) not between 1 and 8 then return false; end if;
 
-  for b in select * from jsonb_array_elements(blocks) loop
+  for b in select value from jsonb_array_elements(blocks) loop
     if not (b ->> 'start' ~ '^([01]\d|2[0-3]):[0-5]\d$' and b ->> 'end' ~ '^([01]\d|2[0-3]):[0-5]\d$') then
       return false;
     end if;
@@ -34,10 +47,13 @@ begin
 end;
 $$;
 
+-- ---------------------------------------------------------------------------
+-- 3. The table
+-- ---------------------------------------------------------------------------
 create table if not exists public.schedules (
   id          uuid primary key default gen_random_uuid(),
   name        text not null check (char_length(name) between 1 and 200),
-  email       text not null check (email = lower(email)),
+  email       text not null default public.current_email() check (email = lower(email)),
   date        date not null,
   off         boolean not null default false,
   note        text not null default '' check (char_length(note) <= 140),  -- reason for a day off
@@ -49,14 +65,28 @@ create table if not exists public.schedules (
 
 create index if not exists schedules_date_idx on public.schedules (date);
 
--- Row-level security: nobody gets access unless a policy below allows it.
+-- Keep updated_at current on every change.
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists schedules_touch on public.schedules;
+create trigger schedules_touch before update on public.schedules
+  for each row execute function public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 4. Row Level Security: nobody gets access unless a policy below allows it.
+--    Not signed in (the public "anon" key alone) = no access at all.
+-- ---------------------------------------------------------------------------
 alter table public.schedules enable row level security;
 
--- The signed-in user's email, taken from their verified token (never from the request body).
-create or replace function public.current_email() returns text
-language sql stable as $$
-  select lower(coalesce(auth.jwt() ->> 'email', ''))
-$$;
+drop policy if exists "signed-in users can read" on public.schedules;
+drop policy if exists "insert own rows" on public.schedules;
+drop policy if exists "update own rows" on public.schedules;
+drop policy if exists "delete own rows" on public.schedules;
 
 -- Read: any signed-in user can see everyone's schedule.
 create policy "signed-in users can read"
@@ -64,7 +94,7 @@ create policy "signed-in users can read"
   to authenticated
   using (true);
 
--- Write: only your own rows.
+-- Write: only your own rows (matched on the email in your login token).
 create policy "insert own rows"
   on public.schedules for insert
   to authenticated
@@ -81,5 +111,19 @@ create policy "delete own rows"
   to authenticated
   using (email = public.current_email());
 
--- Live updates in the add-in (Supabase Realtime).
-alter publication supabase_realtime add table public.schedules;
+-- Not-signed-in visitors get no table rights at all (belt and braces on top of RLS).
+revoke all on public.schedules from anon;
+
+-- ---------------------------------------------------------------------------
+-- 5. Live updates in the add-in (Supabase Realtime). Realtime also obeys the rules above.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'schedules'
+  ) then
+    alter publication supabase_realtime add table public.schedules;
+  end if;
+end;
+$$;
