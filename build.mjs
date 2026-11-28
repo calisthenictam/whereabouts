@@ -88,7 +88,8 @@ await cp("assets", "dist/assets", { recursive: true });
 
 // Manifest: point every URL at the hosting address.
 const manifest = (await readFile("manifest.xml", "utf8"))
-  .replaceAll("https://YOUR-GITHUB-USER.github.io/whereabouts/src/taskpane.html", `${baseUrl}/taskpane.html`)
+  // Cloudflare Pages serves "/taskpane" (it redirects "/taskpane.html" there), so point at it directly.
+  .replaceAll("https://YOUR-GITHUB-USER.github.io/whereabouts/src/taskpane.html", `${baseUrl}/taskpane`)
   .replaceAll("https://YOUR-GITHUB-USER.github.io/whereabouts", baseUrl)
   .replaceAll("https://YOUR-GITHUB-USER.github.io", baseUrl);
 await writeFile("dist/manifest.xml", manifest);
