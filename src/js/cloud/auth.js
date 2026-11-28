@@ -21,6 +21,10 @@ function inOffice() {
 /** The signed-in person, or null. */
 export async function currentUser() {
   const { data } = await getClient().auth.getSession();
+  // Coming back from Microsoft in a plain browser: drop the one-time ?code=… from the address.
+  if (new URLSearchParams(location.search).has("code")) {
+    history.replaceState(null, "", location.pathname);
+  }
   return data.session ? toProfile(data.session.user) : null;
 }
 
