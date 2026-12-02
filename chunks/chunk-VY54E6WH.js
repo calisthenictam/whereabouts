@@ -1,0 +1,1 @@
+import{a as r}from"./chunk-N6CTAVUH.js";import{a as e}from"./chunk-3O6MRBUO.js";var t;function s(){return t||(t=r(e.supabaseUrl,e.supabaseAnonKey,{auth:{flowType:"pkce",persistSession:!0,autoRefreshToken:!0,detectSessionInUrl:!0,storageKey:"whereabouts.auth"}})),t}export{s as a};
